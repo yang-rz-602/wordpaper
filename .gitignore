@@ -1,0 +1,29 @@
+# ---- 生成的壁纸 & 缓存 ----
+output/
+cache/
+
+# ---- Python 缓存 ----
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# ---- 运行时数据 ----
+progress.json
+controller_debug.log
+controller_debug.log.out
+*.log
+
+# ---- 测试/临时文件 ----
+_test_*
+*.mp3
+*.wav
+
+# ---- 环境 ----
+.venv/
+venv/
+.env
+
+# ---- 编辑器 ----
+.vscode/
+.idea/
