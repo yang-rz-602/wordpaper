@@ -8,7 +8,8 @@ setlocal
 if not defined TCL_LIBRARY set "TCL_LIBRARY=C:\Python314\tcl\tcl8.6"
 if not defined TK_LIBRARY  set "TK_LIBRARY=C:\Python314\tcl\tk8.6"
 
-cd /d "D:\背单词神器"
+REM Run from this script's own directory, no hardcoded path
+cd /d "%~dp0"
 start "" pythonw controller.py
 
-endlocal
+endlocal

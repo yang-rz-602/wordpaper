@@ -20,6 +20,7 @@ _test_*
 *.wav
 
 # ---- 环境 ----
+.mimosa/
 .venv/
 venv/
 .env

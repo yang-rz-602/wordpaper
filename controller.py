@@ -10,6 +10,7 @@ IELTS 背单词 桌面控制悬浮条
     python controller.py        # 启动控制悬浮条
 """
 import os
+import queue
 import sys
 import threading
 
@@ -42,6 +43,7 @@ class Controller(tk.Tk):
         self._building = False  # 防止按钮连点
         self._current_word = ""  # 当前显示的单词(供朗读)
         self._tts = None
+        self._result_q = queue.Queue()  # 后台生成线程 -> 主线程 的结果队列
 
         # 字体
         self.f_word = tkfont.Font(family="Microsoft YaHei", size=26, weight="bold")
@@ -54,8 +56,9 @@ class Controller(tk.Tk):
         self._build_ui()
         self._place_corner()
 
-        # 启动时加载当前单词
-        self.load_current(on_start=True)
+        # 启动时加载当前单词并设为壁纸(后台线程，不卡界面)
+        self.load_current()
+        self.after(100, self._poll_results)  # 主线程轮询后台结果
 
     # ---------- UI ----------
     def _build_ui(self):
@@ -170,49 +173,70 @@ class Controller(tk.Tk):
         self.destroy()
 
     # ---------- 数据加载 ----------
-    def load_current(self, on_start=False):
-        """加载当前指针单词(不改变进度)。"""
+    def load_current(self):
+        """启动时加载当前单词并设为壁纸(后台生成)。"""
         words = wp.get_words()
         prog = wp.load_progress()
         pair, idx = wp.current_word(words, prog)
         word, zh = pair
-        self._show_word(word, zh, idx, len(words), fetch=True)
+        self._start_generate(word, zh, idx, len(words))
 
     def nav(self, direction):
         """点击上一个(-1)/下一个(+1)：切换单词并更换壁纸。"""
         if self._building:
             return
-        self._building = True
-        self.btn_prev.config(state="disabled")
-        self.btn_next.config(state="disabled")
-        try:
-            words = wp.get_words()
-            prog = wp.load_progress()
-            pair, idx = wp.navigate(words, prog, direction)
-            word, zh = pair
-            # 生成并设置该单词的壁纸，同时取回词典信息
-            self._generate_word(word, zh, idx, len(words))
-        finally:
-            self._building = False
-            self.btn_prev.config(state="normal")
-            self.btn_next.config(state="normal")
-
-    def load_current(self, on_start=False):
-        """启动时加载当前单词并设为壁纸。"""
         words = wp.get_words()
         prog = wp.load_progress()
-        pair, idx = wp.current_word(words, prog)
+        pair, idx = wp.navigate(words, prog, direction)
         word, zh = pair
-        self._generate_word(word, zh, idx, len(words))
+        self._start_generate(word, zh, idx, len(words))
 
-    def _generate_word(self, word, zh, idx, total):
-        """生成该单词壁纸+设置，并刷新窗口显示。"""
-        out_path, info = wp.generate_for_word(word, zh)
-        # 刷新窗口
+    # ---------- 壁纸生成(后台线程，网络请求不再卡死界面) ----------
+    def _start_generate(self, word, zh, idx, total):
+        """先立即刷新单词主信息，再在后台线程查词并生成壁纸。"""
+        self._building = True
         self._current_word = word
+        self.btn_prev.config(state="disabled")
+        self.btn_next.config(state="disabled")
+        # 单词/中文/进度本地即知，先显示；音标释义等网络结果回来再补
         self.lb_word.config(text=word.upper())
         self.lb_word_lo.config(text=word.lower())
         self.lb_zh.config(text=zh)
+        self.lb_ph.config(text="查词中…")
+        self.txt_senses.config(state="normal")
+        self.txt_senses.delete("1.0", "end")
+        self.txt_senses.configure(state="disabled")
+        self.lb_count.config(text=f"{idx + 1} / {total}  ⏳")
+
+        def worker():
+            info = None
+            try:
+                _, info = wp.generate_for_word(word, zh)
+            except Exception as e:
+                print(f"[error] 生成壁纸失败 {word}: {e}")
+            self._result_q.put((idx, total, info))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _poll_results(self):
+        """主线程定时轮询后台结果并刷新 UI(tkinter 只能在主线程改控件)。"""
+        try:
+            while True:
+                idx, total, info = self._result_q.get_nowait()
+                self._finish_generate(idx, total, info)
+        except queue.Empty:
+            pass
+        self.after(100, self._poll_results)
+
+    def _finish_generate(self, idx, total, info):
+        """后台生成完成后刷新窗口(在主线程执行)。"""
+        self._building = False
+        self.btn_prev.config(state="normal")
+        self.btn_next.config(state="normal")
+        self.lb_count.config(text=f"{idx + 1} / {total}")
+        if info is None:
+            self.lb_ph.config(text="生成失败，可再点一次切换")
+            return
         self.lb_ph.config(text=info.get("phonetic", "").strip())
 
         # 填充「多词性+多释义」
@@ -237,7 +261,6 @@ class Controller(tk.Tk):
                 self.txt_senses.insert("end", "\n")
         self.txt_senses.configure(state="disabled")
         self.txt_senses.see("1.0")  # 回到顶部
-        self.lb_count.config(text=f"{idx+1} / {total}")
 
     # ---------- 朗读(Windows 离线语音) ----------
     def _get_tts(self):

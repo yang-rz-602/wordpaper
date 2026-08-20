@@ -14,9 +14,9 @@ import ctypes
 import hashlib
 import json
 import os
-import random
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 from PIL import Image, ImageDraw, ImageFont
@@ -56,11 +56,6 @@ def load_font(size, for_chinese=False):
     if not path:
         path = FALLBACK_FONT
     return ImageFont.truetype(path, size)
-
-
-def same_font(font):
-    """返回同一字体的等宽样式(用于测量)。"""
-    return font
 
 
 # ---------------- 单词进度管理 ----------------
@@ -111,7 +106,9 @@ def find_word_index(words, word):
 # ---------------- 单词信息查询(词典 API) ----------------
 def fetch_word_info(word):
     """从 dictionaryapi.dev 查询音标/词性/定义/例句。返回 dict 或 None。"""
-    url = f"https://api.dictionaryapi.dev/api/v2/entries/en/{word}"
+    # 单词先做 URL 编码，防止特殊字符改变请求路径(目标域名固定)
+    word_q = urllib.parse.quote(word, safe="")
+    url = f"https://api.dictionaryapi.dev/api/v2/entries/en/{word_q}"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=20) as resp:
@@ -166,10 +163,13 @@ def download_image(word):
     cache = cache_path(word)
     if os.path.exists(cache):
         return cache
-    # 优先按单词过滤；失败则不带过滤随机图
+    # 优先按单词过滤；失败则不带过滤随机图。
+    # 用竖版 720x1280 取图，更接近壁纸比例，放大倍数小、更清晰。
+    # 单词先做 URL 编码，防止特殊字符改变请求路径(目标域名固定)
+    word_q = urllib.parse.quote(word, safe="")
     urls = [
-        f"https://loremflickr.com/1280/720/{word}",
-        f"https://loremflickr.com/1280/720/",
+        f"https://loremflickr.com/720/1280/{word_q}",
+        f"https://loremflickr.com/720/1280/",
     ]
     for url in urls:
         try:
@@ -220,14 +220,6 @@ def wrap_text(draw, text, font, max_width):
         if line:
             lines.append(line)
     return lines
-
-
-def text_block_width(draw, text, font):
-    """整段文字(可能多行)的最大宽度。"""
-    w = 0
-    for line in wrap_text(draw, text, font, WALLPAPER_W - 240):
-        w = max(w, draw.textlength(line, font=font))
-    return w
 
 
 def render_wallpaper(info, image_path, out_path):
@@ -395,6 +387,25 @@ def set_wallpaper(path, style=STYLE_CONTAIN):
     return result
 
 
+def cleanup_output(keep_path=None):
+    """删除 output/ 中的旧壁纸，只保留 keep_path(当前壁纸)。
+    Windows 会把壁纸转码缓存到系统目录，删除历史文件是安全的。"""
+    removed = 0
+    for name in os.listdir(OUTPUT_DIR):
+        if not name.lower().endswith((".jpg", ".jpeg", ".png")):
+            continue
+        p = os.path.join(OUTPUT_DIR, name)
+        if keep_path and os.path.abspath(p) == os.path.abspath(keep_path):
+            continue
+        try:
+            os.remove(p)
+            removed += 1
+        except OSError as e:
+            print(f"[warn] 删除旧壁纸失败 {name}: {e}")
+    if removed:
+        print(f"[ok] 已清理 {removed} 张旧壁纸")
+
+
 # ---------------- 主流程 ----------------
 def generate_for_word(word, zh):
     """根据单词生成壁纸并设置为系统壁纸。返回 (out_path, info)。"""
@@ -421,6 +432,10 @@ def generate_for_word(word, zh):
     # 4. 设壁纸
     ok = set_wallpaper(out_path)
     print(f"[ok] 已生成并设置壁纸: {out_path}  设置结果: {bool(ok)}")
+
+    # 5. 清理旧壁纸，output/ 只保留当前这一张，避免越积越多占磁盘
+    if ok:
+        cleanup_output(keep_path=out_path)
     return out_path, info
 
 
@@ -448,17 +463,22 @@ def run(word_override=None, direction=1):
 
 
 def make_fallback_bg(word):
-    """无网络时生成一张纯渐变底图兜底。"""
-    random.seed(word)
-    c1 = (random.randint(20, 90), random.randint(30, 100), random.randint(60, 130))
-    c2 = (random.randint(90, 180), random.randint(100, 200), random.randint(120, 220))
+    """无网络时生成一张纯渐变底图兜底。
+    颜色由单词 SHA-256 推导：同一单词颜色固定，不依赖随机数。"""
+    digest = hashlib.sha256(word.encode("utf-8")).hexdigest()
+
+    def _c(offset, lo, hi):
+        return lo + int(digest[offset:offset + 2], 16) % (hi - lo)
+
+    c1 = (_c(0, 20, 90), _c(2, 30, 100), _c(4, 60, 130))
+    c2 = (_c(6, 90, 180), _c(8, 100, 200), _c(10, 120, 220))
     img = Image.new("RGB", (WALLPAPER_W, WALLPAPER_H), c1)
     draw = ImageDraw.Draw(img)
     for i in range(0, WALLPAPER_H, 2):
         ratio = i / WALLPAPER_H
         color = tuple(int(c1[k] + (c2[k] - c1[k]) * ratio) for k in range(3))
         draw.line([(0, i), (WALLPAPER_W, i)], fill=color)
-    path = os.path.join(CACHE_DIR, f"fallback_{hashlib.md5(word.encode()).hexdigest()}.jpg")
+    path = os.path.join(CACHE_DIR, f"fallback_{digest}.jpg")
     img.save(path, "JPEG", quality=90)
     return path
 

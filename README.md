@@ -1,5 +1,9 @@
 # 🖼️ IELTS 背单词壁纸神器 (IELTS Wallpaper Vocabulary)
 
+<p align="center">
+  <img src="assets/cover.png" alt="IELTS 背单词壁纸神器" width="820">
+</p>
+
 > 让 Windows 桌面每小时自动换一张「单词壁纸」——边用电脑边背雅思单词。
 > Turn your Windows desktop into an IELTS vocabulary trainer — a new word wallpaper every hour.
 
@@ -21,6 +25,7 @@
 | 🖱️ 桌面悬浮控制窗口：上一个 / 下一个 | Desktop floating controller: prev / next |
 | 🧲 窗口任意位置可拖动 | Window draggable anywhere |
 | 📅 学习进度自动保存 | Progress auto-saved (`progress.json`) |
+| 🧹 旧壁纸自动清理，磁盘不膨胀 | Old wallpapers auto-cleaned |
 | 🔁 任务计划程序定时运行 | Windows Task Scheduler integration |
 
 ---
@@ -105,7 +110,7 @@ Register-ScheduledTask -TaskName "IELTSWallpaper" -Action $action -Trigger $trig
 ```
 
 > ⚠️ 若文件夹路径含中文，请确保 PowerShell 以 UTF-8 编码运行。
-> 项目内也提供了 `install_task.bat`（以管理员身份运行，需按需调整路径）。
+> 项目内也提供了 `install_task.bat`（双击即可，自动定位脚本所在目录）。
 
 ### 方式二：手动切换
 
@@ -144,13 +149,13 @@ python wallpaper.py --reset   # 从头开始（清空进度）
 ├── controller.py       # 桌面悬浮控制窗口（tkinter）
 ├── controller.pyw      # 无控制台启动入口（推荐双击这个）
 ├── words.py            # 内置 124 个雅思核心词汇表
-├── start_controller.bat  # 启动控制器（含 TCL/TK 环境变量）
-├── run_controller.cmd    # 备用启动器（pythonw）
-├── install_task.bat      # 注册定时任务脚本
+├── start_controller.bat  # 控制器启动器（双击运行，无控制台窗口）
+├── run_controller.cmd    # 备用启动器（与上面等价，pythonw）
+├── install_task.bat      # 注册每小时定时任务（双击运行）
 ├── requirements.txt      # Python 依赖
 ├── progress.json         # 学习进度（自动生成）
-├── output/               # 生成的壁纸（自动生成，已 gitignore）
-└── cache/                # 图片/语音缓存（自动生成，已 gitignore）
+├── output/               # 生成的壁纸（自动清理，仅保留当前一张，已 gitignore）
+└── cache/                # 图片缓存（自动生成，已 gitignore）
 ```
 
 ---
